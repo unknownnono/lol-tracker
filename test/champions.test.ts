@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { aggKey, emptyAgg } from '@/lib/aram/aggregate';
-import { championTier, computeChampionTiers, getChampionTiers } from '@/lib/aram/champions';
+import { championTier, computeChampionTiers, computeMovers, getChampionTiers } from '@/lib/aram/champions';
 import { registerPatches, saveAggs } from '@/lib/aram/store';
 import { FakeRedis } from '@/test/fakeRedis';
 
@@ -47,5 +47,38 @@ describe('getChampionTiers', () => {
   });
   it('패치가 없으면 빈 응답', async () => {
     expect(await getChampionTiers([1], 2400, new FakeRedis())).toEqual({ queue: 2400, patches: [], games: 0, champions: [] });
+  });
+});
+
+describe('패치 변화 (전체)', () => {
+  it('두 패치 모두 표본이 충분한 것만, 승률 차이 큰 순으로 오른 것·내린 것', () => {
+    const cur = new Map([
+      [1, { g: 100, w: 60 }], // 50% → 60% (+10)
+      [2, { g: 100, w: 45 }], // 50% → 45% (-5)
+      [3, { g: 10, w: 9 }], // 표본 부족
+      [4, { g: 100, w: 50 }], // 변화 거의 없음
+    ]);
+    const prev = new Map([
+      [1, { g: 100, w: 50 }],
+      [2, { g: 100, w: 50 }],
+      [3, { g: 100, w: 10 }],
+      [4, { g: 100, w: 50 }],
+    ]);
+    const m = computeMovers(cur, prev, 50);
+    expect(m.up).toEqual([{ id: 1, games: 100, winRate: 0.6, prevWinRate: 0.5, change: 10 }]);
+    expect(m.down.map((x) => [x.id, x.change])).toEqual([[2, -5]]);
+  });
+
+  it('getChampionTiers가 챔피언·증강 패치 변화를 같이 줌', async () => {
+    const r = new FakeRedis();
+    await registerPatches(r, ['16.20', '16.21']);
+    await saveAggs(r, new Map([
+      [aggKey(2400, '16.21', 1), { ...emptyAgg(), g: 200, w: 140, a: { '7': [200, 140] } }],
+      [aggKey(2400, '16.20', 1), { ...emptyAgg(), g: 200, w: 100, a: { '7': [200, 100] } }],
+    ]));
+    const t = await getChampionTiers([1], 2400, r);
+    expect(t.patchChange).toMatchObject({ patch: '16.21', prevPatch: '16.20' });
+    expect(t.patchChange!.champions.up[0]).toMatchObject({ id: 1, change: 20 });
+    expect(t.patchChange!.augments.up[0]).toMatchObject({ id: 7, change: 20 });
   });
 });

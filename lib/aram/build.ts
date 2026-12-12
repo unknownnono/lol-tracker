@@ -61,10 +61,10 @@ export function computeBuild(input: {
     lowSample: agg.g < LOW_SAMPLE,
     runes: topStats(agg.r, agg.g, 3),
     spells: topStats(agg.s, agg.g, 2),
-    coreItems: topStats(agg.i, agg.g, 6),
+    coreItems: topStats(agg.i, agg.g, 12), // 상점 세트 "완성 아이템" 줄에 12개까지
     boots: topStats(agg.b, agg.g, 2),
     augments: input.queue === 2400 ? topStats(agg.a, agg.g, 10) : [],
-    coreBuilds: topStats(agg.c ?? {}, agg.g, 5),
+    coreBuilds: topStats(agg.c ?? {}, agg.g, 8),
     fourthItems: topStats(agg.n4 ?? {}, agg.g, 3),
     fifthItems: topStats(agg.n5 ?? {}, agg.g, 3),
     sixthItems: topStats(agg.n6 ?? {}, agg.g, 3),

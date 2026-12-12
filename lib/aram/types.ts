@@ -49,7 +49,12 @@ export interface ChampionTierResponse {
   patches: string[];
   games: number;
   champions: ChampionStat[];
+  // 최신 패치 vs 직전 패치 전체 변화 (두 패치 모두 표본이 충분한 것만). 패치가 하나뿐이면 없음
+  patchChange?: { patch: string; prevPatch: string; champions: PatchMovers; augments: PatchMovers };
 }
+// change: 승률 차이 %p (소수 첫째 자리)
+export interface PatchMover { id: number; games: number; winRate: number; prevWinRate: number; change: number }
+export interface PatchMovers { up: PatchMover[]; down: PatchMover[] }
 
 // GET /api/aram/combos — 같이 골랐을 때 좋은 증강 두 개 (lift: 두 증강 각자 승률 평균 대비 조합 승률 차이)
 export interface ComboStat { a: number; b: number; games: number; winRate: number; lift: number }
