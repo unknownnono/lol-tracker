@@ -2,12 +2,13 @@ import type { NextApiRequest, NextApiResponse } from 'next';
 import { patchOf } from '@/lib/aram/aggregate';
 import { ingestComboSamples, parseComboRequest } from '@/lib/aram/comboIngest';
 import { keyMatches, overIpLimit } from '@/lib/aram/ingestAuth';
+import { getItemClasses } from '@/lib/aram/items';
 import { upstash } from '@/lib/aram/redis';
 import { getLatestDdragonVersion } from '@/lib/riot';
 
 export const config = { api: { bodyParser: { sizeLimit: '100kb' } } };
 
-// POST /api/aram/combo-ingest — 전적 목록에서 뽑은 '한 사람 한 판 증강·승패'로 증강 조합만 쌓음 (수집 키 필요)
+// POST /api/aram/combo-ingest — 전적 목록에서 뽑은 '한 사람 한 판'으로 증강 조합을 쌓고, 아이템·스펠이 있으면 빌드 집계에도 더함 (수집 키 필요)
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -25,7 +26,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(429).json({ error: '요청이 너무 많습니다. 잠시 후 다시 보내세요.', retryAfter: 60 });
     }
     const version = await getLatestDdragonVersion();
-    const result = await ingestComboSamples(upstash, patchOf(version), parsed.samples);
+    const classes = await getItemClasses(version);
+    const result = await ingestComboSamples(upstash, patchOf(version), parsed.samples, classes);
     if (result === 'locked') return res.status(503).json({ error: '다른 요청을 처리 중입니다. 잠시 후 다시 보내세요.', retryAfter: 5 });
     res.setHeader('Cache-Control', 'no-store');
     return res.status(200).json(result);

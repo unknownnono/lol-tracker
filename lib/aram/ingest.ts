@@ -1,6 +1,6 @@
 // POST /api/aram/ingest 처리: 형식 검증 → 중복 제거 → 잠금 안에서 집계.
 import { aggKey, applySamples, isEligible, isRecentPatch, patchOf, pruneAgg, samplesFromIngest } from './aggregate';
-import { filterUnseenCombos, markCombosSeen } from './comboIngest';
+import { filterUnseenCombos, filterUnseenSamples, markCombosSeen } from './comboIngest';
 import { applyComboSamples, comboKey, loadCombos, pruneCombo, saveCombos } from './combos';
 import type { ItemClasses } from './items';
 import type { RedisLike } from './redis';
@@ -90,7 +90,9 @@ export async function ingestGames(
     duplicates += usable.length - fresh.length;
 
     if (fresh.length > 0) {
-      const samples = fresh.flatMap((g) => samplesFromIngest(g, classes));
+      // 전적 목록 표본(/api/aram/combo-ingest)으로 이미 빌드에 센 사람은 빼고 셈
+      const cands = fresh.flatMap((g) => samplesFromIngest(g, classes).map((s) => ({ gameId: g.gameId, championId: s.championId, s })));
+      const samples = (await filterUnseenSamples(redis, cands)).map((x) => x.s);
       const keys = [...new Set(samples.map((s) => aggKey(s.queue, s.patch, s.championId)))];
       const aggs = await loadAggs(redis, keys);
       applySamples(aggs, samples);

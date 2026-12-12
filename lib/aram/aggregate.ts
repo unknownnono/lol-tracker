@@ -81,17 +81,29 @@ export function isEligible(game: IngestGame): boolean {
 export function samplesFromIngest(game: IngestGame, classes: ItemClasses): Sample[] {
   if (!isEligible(game)) return [];
   const patch = patchOf(game.gameVersion);
-  return game.participants.map((p) => ({
-    queue: game.queueId,
+  return game.participants.map((p) =>
+    sampleOf(game.queueId, patch, { ...p, rune: runeKeyOf(p.perkPrimaryStyle, p.perks, p.perkSubStyle) }, classes),
+  );
+}
+
+// 한 사람의 한 판 → 표본 (경기 상세의 참가자, 전적 목록 표본 둘 다 같은 규칙)
+export function sampleOf(
+  queue: Queue,
+  patch: string,
+  p: { championId: number; win: boolean; spell1Id: number; spell2Id: number; items: number[]; augments: number[]; rune?: string | null },
+  classes: ItemClasses,
+): Sample {
+  return {
+    queue,
     patch,
     championId: p.championId,
     win: p.win,
-    rune: runeKeyOf(p.perkPrimaryStyle, p.perks, p.perkSubStyle),
+    rune: p.rune ?? null,
     spell: spellKey(p.spell1Id, p.spell2Id),
     items: [...new Set(p.items.filter((id) => classes.completed.has(id)))],
     boots: p.items.find((id) => classes.boots.has(id)) ?? null,
     augments: [...new Set(p.augments.filter((id) => id > 0))],
-  }));
+  };
 }
 
 function bump(rec: Record<string, Pair>, key: string, win: boolean) {

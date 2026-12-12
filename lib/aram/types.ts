@@ -68,6 +68,10 @@ export interface ComboSampleIn {
   championId: number;
   win: boolean;
   augments: number[];
+  // 있으면 빌드 집계(챔피언 누적값)에도 더함: 아이템 7칸(item0~6, 칸 순서), 소환사 주문 (예전 앱은 없음)
+  items?: number[];
+  spell1Id?: number;
+  spell2Id?: number;
 }
 
 // POST /api/aram/ingest 요청·응답. 데스크톱 앱이 LCU 경기 상세를 이 형식으로 바꿔 보냅니다.
@@ -100,4 +104,5 @@ export interface IngestResponse {
   accepted: number;
   duplicates: number;
   rejected: number;
+  builds?: number; // combo-ingest: 빌드 집계에 새로 더한 표본 수
 }
