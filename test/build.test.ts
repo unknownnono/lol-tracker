@@ -74,3 +74,13 @@ describe('이번 패치 변화', () => {
     expect(computeBuild({ ...base, queue: 450, current: agg(40, 20, { a: cur }), prev: agg(60, 30, { a: old }) }).patchChange).toBeUndefined();
   });
 });
+
+describe('챔피언 증강 목록', () => {
+  it('상위 10개로 자르지 않고 5판 이상이면 전부', () => {
+    const a: Record<string, [number, number]> = {};
+    for (let i = 1; i <= 25; i++) a[String(i)] = [5 + i, 3];
+    a['99'] = [4, 2]; // 5판 미만은 제외
+    const b = computeBuild({ championId: 1, queue: 2400, patch: '16.22', prevPatch: '16.21', current: agg(400, 200, { a }), prev: null });
+    expect(b.augments).toHaveLength(25);
+  });
+});

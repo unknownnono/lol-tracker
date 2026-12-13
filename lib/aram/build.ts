@@ -5,6 +5,7 @@ import type { AramBuildResponse, BuildStat } from './types';
 
 export const LOW_SAMPLE = 30;
 export const MIN_ITEM_GAMES = 5;
+export const AUGMENT_LIMIT = 300;
 
 const round4 = (x: number) => Math.round(x * 10000) / 10000;
 
@@ -63,7 +64,8 @@ export function computeBuild(input: {
     spells: topStats(agg.s, agg.g, 2),
     coreItems: topStats(agg.i, agg.g, 12), // 상점 세트 "완성 아이템" 줄에 12개까지
     boots: topStats(agg.b, agg.g, 2),
-    augments: input.queue === 2400 ? topStats(agg.a, agg.g, 10) : [],
+    // 증강 카드에 어떤 증강이 떠도 등급을 보여 주도록 5판 이상인 증강은 전부 (예전엔 상위 10개만이라 나머지가 '데이터 부족')
+    augments: input.queue === 2400 ? topStats(agg.a, agg.g, AUGMENT_LIMIT) : [],
     coreBuilds: topStats(agg.c ?? {}, agg.g, 8),
     fourthItems: topStats(agg.n4 ?? {}, agg.g, 3),
     fifthItems: topStats(agg.n5 ?? {}, agg.g, 3),
