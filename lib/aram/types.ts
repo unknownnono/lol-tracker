@@ -51,6 +51,15 @@ export interface ChampionTierResponse {
   champions: ChampionStat[];
   // 최신 패치 vs 직전 패치 전체 변화 (두 패치 모두 표본이 충분한 것만). 패치가 하나뿐이면 없음
   patchChange?: { patch: string; prevPatch: string; champions: PatchMovers; augments: PatchMovers };
+  // 모든 챔피언을 합친 증강 성적 (최신·직전 패치 합). key는 증강 ID, pickRate는 전체 표본(한 사람 한 판) 대비
+  augments?: AugmentOverall[];
+}
+export interface AugmentOverall {
+  key: string;
+  games: number;
+  winRate: number;
+  pickRate: number;
+  best: { championId: number; games: number; winRate: number }[]; // 이 증강을 골랐을 때 승률 높은 챔피언 (표본 충분한 것만)
 }
 // change: 승률 차이 %p (소수 첫째 자리)
 export interface PatchMover { id: number; games: number; winRate: number; prevWinRate: number; change: number }

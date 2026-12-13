@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { aggKey, emptyAgg } from '@/lib/aram/aggregate';
-import { championTier, computeChampionTiers, computeMovers, getChampionTiers } from '@/lib/aram/champions';
+import { championTier, computeAugmentOverall, computeChampionTiers, computeMovers, getChampionTiers } from '@/lib/aram/champions';
 import { registerPatches, saveAggs } from '@/lib/aram/store';
 import { FakeRedis } from '@/test/fakeRedis';
 
@@ -80,5 +80,27 @@ describe('패치 변화 (전체)', () => {
     expect(t.patchChange).toMatchObject({ patch: '16.21', prevPatch: '16.20' });
     expect(t.patchChange!.champions.up[0]).toMatchObject({ id: 1, change: 20 });
     expect(t.patchChange!.augments.up[0]).toMatchObject({ id: 7, change: 20 });
+  });
+});
+
+describe('전체 증강 티어 (모든 챔피언 합)', () => {
+  it('판수 많은 증강만, 픽률은 전체 표본 대비, 잘 맞는 챔피언은 그 증강 표본이 충분한 것 중 승률순', () => {
+    const per = new Map<number, Record<string, [number, number]>>([
+      [1, { '7': [40, 30], '8': [5, 1] }],
+      [2, { '7': [20, 8] }],
+      [3, { '7': [10, 9] }], // 표본 부족 → 잘 맞는 챔피언에서 빠짐
+    ]);
+    const list = computeAugmentOverall(per, 200, { minGames: 30, bestMinGames: 15 });
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ key: '7', games: 70, winRate: round(47 / 70), pickRate: round(70 / 200) });
+    expect(list[0].best.map((b) => b.championId)).toEqual([1, 2]);
+  });
+
+  it('getChampionTiers가 증강 목록을 같이 줌 (패치가 하나여도)', async () => {
+    const r = new FakeRedis();
+    await registerPatches(r, ['16.21']);
+    await saveAggs(r, new Map([[aggKey(2400, '16.21', 1), { ...emptyAgg(), g: 100, w: 60, a: { '7': [100, 60] } }]]));
+    const t = await getChampionTiers([1], 2400, r);
+    expect(t.augments?.[0]).toMatchObject({ key: '7', games: 100 });
   });
 });

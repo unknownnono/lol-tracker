@@ -2,7 +2,39 @@
 import { aggKey, type ChampAgg } from './aggregate';
 import { upstash, type RedisLike } from './redis';
 import { latestPatches, loadAggs } from './store';
-import type { ChampionStat, ChampionTierResponse, PatchMovers } from './types';
+import type { AugmentOverall, ChampionStat, ChampionTierResponse, PatchMovers } from './types';
+
+export const AUGMENT_MIN_GAMES = 30; // 전체 증강 목록에 넣는 최소 판수
+export const AUGMENT_BEST_MIN_GAMES = 15; // '잘 맞는 챔피언'에 넣는 그 챔피언·증강 최소 판수
+const AUGMENT_BEST_LIMIT = 3;
+
+// 챔피언별 증강 [판수, 승수] → 증강별 전체 성적과 잘 맞는 챔피언. total: 전체 표본 수 (픽률 분모)
+export function computeAugmentOverall(
+  perChampion: Map<number, Record<string, [number, number]>>,
+  total: number,
+  opts: { minGames: number; bestMinGames: number } = { minGames: AUGMENT_MIN_GAMES, bestMinGames: AUGMENT_BEST_MIN_GAMES },
+): AugmentOverall[] {
+  const by = new Map<string, { g: number; w: number; champs: { championId: number; games: number; winRate: number }[] }>();
+  for (const [championId, rec] of perChampion) {
+    for (const [key, [g, w]] of Object.entries(rec)) {
+      const cur = by.get(key) ?? { g: 0, w: 0, champs: [] };
+      cur.g += g;
+      cur.w += w;
+      if (g >= opts.bestMinGames) cur.champs.push({ championId, games: g, winRate: round4(w / g) });
+      by.set(key, cur);
+    }
+  }
+  return [...by.entries()]
+    .filter(([, a]) => a.g >= opts.minGames)
+    .map(([key, a]) => ({
+      key,
+      games: a.g,
+      winRate: round4(a.w / a.g),
+      pickRate: total > 0 ? round4(a.g / total) : 0,
+      best: a.champs.sort((x, y) => y.winRate - x.winRate || y.games - x.games).slice(0, AUGMENT_BEST_LIMIT),
+    }))
+    .sort((x, y) => y.games - x.games);
+}
 
 type GW = { g: number; w: number };
 export const MOVER_MIN_CHAMPION = 50; // 패치마다 이 판수 이상인 챔피언만
@@ -75,6 +107,21 @@ export async function getChampionTiers(championIds: number[], queue: 2400, redis
   }
   const champions = computeChampionTiers(by);
   const out: ChampionTierResponse = { queue, patches, games: Math.round(champions.reduce((n, c) => n + c.games, 0) / 10), champions };
+
+  // 전체 증강: 두 패치 합, 챔피언별로 모아서
+  const perChampion = new Map<number, Record<string, [number, number]>>();
+  for (const id of championIds) {
+    const rec: Record<string, [number, number]> = {};
+    for (const p of patches) {
+      for (const [k, [g, w]] of Object.entries(aggs.get(aggKey(queue, p, id))?.a ?? {})) {
+        const cur = rec[k] ?? [0, 0];
+        rec[k] = [cur[0] + g, cur[1] + w];
+      }
+    }
+    if (Object.keys(rec).length > 0) perChampion.set(id, rec);
+  }
+  out.augments = computeAugmentOverall(perChampion, champions.reduce((n, c) => n + c.games, 0));
+
   if (patches.length < 2) return out;
 
   // 패치별로 챔피언 승률과 증강 승률(모든 챔피언 합)을 따로 모아 변화 계산
