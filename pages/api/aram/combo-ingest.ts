@@ -1,6 +1,7 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { patchOf } from '@/lib/aram/aggregate';
 import { ingestComboSamples, parseComboRequest } from '@/lib/aram/comboIngest';
+import { recordClientSafe } from '@/lib/aram/clients';
 import { keyMatches, overIpLimit } from '@/lib/aram/ingestAuth';
 import { getItemClasses } from '@/lib/aram/items';
 import { upstash } from '@/lib/aram/redis';
@@ -29,6 +30,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const classes = await getItemClasses(version);
     const result = await ingestComboSamples(upstash, patchOf(version), parsed.samples, classes);
     if (result === 'locked') return res.status(503).json({ error: '다른 요청을 처리 중입니다. 잠시 후 다시 보내세요.', retryAfter: 5 });
+    await recordClientSafe(upstash, req.headers['x-install-id'], req.headers['x-app-version'], 'samples', result.accepted, Date.now());
     res.setHeader('Cache-Control', 'no-store');
     return res.status(200).json(result);
   } catch (err) {
