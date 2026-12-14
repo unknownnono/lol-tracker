@@ -6,7 +6,7 @@ import type { AugmentOverall, ChampionStat, ChampionTierResponse, PatchMovers } 
 
 export const AUGMENT_MIN_GAMES = 30; // 전체 증강 목록에 넣는 최소 판수
 export const AUGMENT_BEST_MIN_GAMES = 15; // '잘 맞는 챔피언'에 넣는 그 챔피언·증강 최소 판수
-const AUGMENT_BEST_LIMIT = 3;
+const AUGMENT_BEST_LIMIT = 10; // 앱 목록은 3명, 상세 화면은 전부
 
 // 챔피언별 증강 [판수, 승수] → 증강별 전체 성적과 잘 맞는 챔피언. total: 전체 표본 수 (픽률 분모)
 export function computeAugmentOverall(
