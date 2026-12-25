@@ -2,6 +2,7 @@
 // 지난번에 남은 대기 유저부터 이어서, 없으면 무작위 랭크 유저에서 시작해 읽은 경기의 다른 참가자로 넓혀 갑니다.
 // 이미 읽은 경기와 대기 유저는 로컬 파일로 기억합니다.
 // 사용법: npm run collect:skills -- [--max=300]   (Ctrl+C로 멈추면 모은 데까지 저장)
+// 증강픽 앱이 자동으로 돌릴 때는 --stop-on-stdin-end: 입력이 닫히면(앱이 멈추라고 하거나 앱이 꺼지면) 저장하고 끝냄
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isRecentPatch, patchOf } from '@/lib/aram/aggregate';
@@ -121,6 +122,11 @@ async function main() {
     console.log('\n멈추는 중… 모은 데까지 저장합니다.');
   });
 
+  if (process.argv.includes('--stop-on-stdin-end')) {
+    process.stdin.on('end', () => (stopping = true));
+    process.stdin.resume();
+  }
+
   for (const p of loadQueue()) enqueue(p);
   const resumed = queue.length;
   for (let i = 0; i < 4 && queue.length < SEED_MIN; i++) {
@@ -160,6 +166,7 @@ async function main() {
   saveSeen(seen);
   saveQueue(queue);
   console.log(`끝: ${done}판 (다음에 이어서 볼 유저 ${queue.length}명)`);
+  process.stdin.destroy(); // 입력을 기다리느라 안 끝나는 것 방지
 }
 
 main().catch((err) => {
