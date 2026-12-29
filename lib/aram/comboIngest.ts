@@ -1,11 +1,12 @@
-// POST /api/aram/combo-ingest 처리: 경기 상세 없이 '한 사람의 한 판 증강과 승패'만 받아 증강 조합에 더합니다.
+// POST /api/aram/combo-ingest 처리: 경기 상세 없이 '한 사람의 한 판 증강과 승패'만 받아 증강 조합에 더합니다
+// (바로 더하지 않고 대기 목록에 넣음 → pending.ts가 몇 시간마다 한꺼번에).
 // 데스크톱 앱이 다른 유저 전적 목록(그 사람 기록만 들어 있음)에서 뽑아 보냅니다.
 // 같은 판·같은 챔피언은 한 번만 셉니다 (경기 상세로 들어온 경우와도 겹치지 않게 같은 기록을 씀).
-import { aggKey, applySamples, isRecentPatch, patchOf, pruneAgg, sampleOf, type Sample } from './aggregate';
-import { applyComboSamples, comboKey, loadCombos, pruneCombo, saveCombos } from './combos';
+import { isRecentPatch, patchOf, sampleOf, type Sample } from './aggregate';
 import type { ItemClasses } from './items';
-import type { RedisLike } from './redis';
-import { filterUnseenGames, loadAggs, registerPatches, saveAggs, tryLock, unlock } from './store';
+import { mergeDue, queueSamples } from './pending';
+import type { Cmd, RedisLike } from './redis';
+import { filterUnseenGames, tryLock, unlock } from './store';
 import type { ComboSampleIn, IngestResponse } from './types';
 
 export const COMBO_SEEN_KEY = 'aram:seen:combo';
@@ -63,10 +64,9 @@ export async function filterUnseenCombos<T extends { gameId: number; championId:
   return xs.filter((_, i) => !flags[i]);
 }
 
-export async function markCombosSeen(r: RedisLike, xs: { gameId: number; championId: number }[]): Promise<void> {
-  if (xs.length === 0) return;
-  await r.cmd(['SADD', COMBO_SEEN_KEY, ...xs.map((x) => comboSeenId(x.gameId, x.championId))]);
-}
+type SeenId = { gameId: number; championId: number };
+const seenCmd = (key: string, xs: SeenId[]): Cmd[] => (xs.length === 0 ? [] : [['SADD', key, ...xs.map((x) => comboSeenId(x.gameId, x.championId))]]);
+export const combosSeenCmd = (xs: SeenId[]) => seenCmd(COMBO_SEEN_KEY, xs);
 
 const toSample = (x: ComboSampleIn): Sample => ({
   queue: 2400,
@@ -80,7 +80,7 @@ const toSample = (x: ComboSampleIn): Sample => ({
   augments: [...new Set(x.augments.filter((a) => a > 0))],
 });
 
-export async function ingestComboSamples(redis: RedisLike, latestPatch: string, raw: unknown[], classes: ItemClasses): Promise<IngestResponse | 'locked'> {
+export async function ingestComboSamples(redis: RedisLike, latestPatch: string, raw: unknown[], classes: ItemClasses, now = Date.now()): Promise<IngestResponse | 'locked'> {
   const usable: ComboSampleIn[] = [];
   const inBatch = new Set<string>();
   let rejected = 0;
@@ -115,25 +115,17 @@ export async function ingestComboSamples(redis: RedisLike, latestPatch: string, 
     const unseenGames = new Set(await filterUnseenGames(redis, [...new Set(withBuild.map((x) => String(x.gameId)))]));
     const buildFresh = await filterUnseenSamples(redis, withBuild.filter((x) => unseenGames.has(String(x.gameId))));
 
-    const patches = new Set([...fresh, ...buildFresh].map((x) => patchOf(x.gameVersion)));
-    if (patches.size > 0) await registerPatches(redis, [...patches]);
-    if (fresh.length > 0) {
-      const samples = fresh.map(toSample);
-      const combos = await loadCombos(redis, [...new Set(samples.map((s) => comboKey(2400, s.patch)))]);
-      applyComboSamples(combos, samples);
-      for (const c of combos.values()) pruneCombo(c);
-      await saveCombos(redis, combos);
-      await markCombosSeen(redis, fresh);
-    }
-    if (buildFresh.length > 0) {
-      const samples = buildFresh.map((x) => sampleOf(2400, patchOf(x.gameVersion), x, classes));
-      const aggs = await loadAggs(redis, [...new Set(samples.map((s) => aggKey(s.queue, s.patch, s.championId)))]);
-      applySamples(aggs, samples);
-      for (const agg of aggs.values()) pruneAgg(agg);
-      await saveAggs(redis, aggs);
-      // 누적값을 저장한 뒤에 기록 (저장 전에 실패하면 다시 보낼 수 있게)
-      await redis.cmd(['SADD', SAMPLE_SEEN_KEY, ...buildFresh.map((x) => comboSeenId(x.gameId, x.championId))]);
-    }
+    const combo = new Set<ComboSampleIn>(fresh);
+    const build = new Set<ComboSampleIn>(buildFresh);
+    const items = usable
+      .filter((x) => combo.has(x) || build.has(x))
+      .map((x) => ({
+        s: hasBuild(x) ? sampleOf(2400, patchOf(x.gameVersion), x, classes) : toSample(x),
+        build: build.has(x),
+        combo: combo.has(x),
+      }));
+    const due = await queueSamples(redis, items, [...combosSeenCmd(fresh), ...seenCmd(SAMPLE_SEEN_KEY, buildFresh)], now);
+    await mergeDue(redis, due, now);
     return { accepted: fresh.length, duplicates, rejected, builds: buildFresh.length };
   } finally {
     await unlock(redis, token).catch(() => {});

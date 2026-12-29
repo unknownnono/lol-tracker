@@ -57,6 +57,7 @@ describe('acquire', () => {
     const broken: RedisLike = {
       cmd: async () => { throw new Error('UPSTASH 미설정'); },
       pipe: async () => { throw new Error('UPSTASH 미설정'); },
+      tx: async () => { throw new Error('UPSTASH 미설정'); },
     };
     expect(await acquire(broken, 1, T0)).toBe(true);
   });

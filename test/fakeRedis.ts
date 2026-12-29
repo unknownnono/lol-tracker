@@ -19,6 +19,17 @@ export class FakeRedis implements RedisLike {
     return out;
   }
 
+  // 전부 되거나 전부 안 됨: 중간에 실패하면 앞서 바꾼 것을 되돌림
+  async tx(cmds: Cmd[]): Promise<unknown[]> {
+    const before = structuredClone([this.strings, this.lists, this.sets, this.zsets] as const);
+    try {
+      return await this.pipe(cmds);
+    } catch (err) {
+      [this.strings, this.lists, this.sets, this.zsets] = before as any;
+      throw err;
+    }
+  }
+
   private list(key: string) {
     const l = this.lists.get(key) ?? [];
     this.lists.set(key, l);
@@ -80,6 +91,10 @@ export class FakeRedis implements RedisLike {
         const stop = Number(rest[2]);
         this.lists.set(rest[0], l.slice(start, stop === -1 ? undefined : stop + 1));
         return 'OK';
+      }
+      case 'LRANGE': {
+        const stop = Number(rest[2]);
+        return (this.lists.get(rest[0]) ?? []).slice(Number(rest[1]), stop === -1 ? undefined : stop + 1);
       }
       case 'LLEN':
         return this.lists.get(rest[0])?.length ?? 0;

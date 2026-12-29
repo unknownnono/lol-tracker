@@ -1,12 +1,10 @@
-// POST /api/aram/ingest 처리: 형식 검증 → 중복 제거 → 잠금 안에서 집계.
-import { aggKey, applySamples, isEligible, isRecentPatch, patchOf, pruneAgg, samplesFromIngest } from './aggregate';
-import { filterUnseenCombos, filterUnseenSamples, markCombosSeen } from './comboIngest';
-import { applyComboSamples, comboKey, loadCombos, pruneCombo, saveCombos } from './combos';
+// POST /api/aram/ingest 처리: 형식 검증 → 중복 제거 → 대기 목록에 넣기 (통계에는 pending.ts가 몇 시간마다 한꺼번에 더함).
+import { isEligible, isRecentPatch, patchOf, samplesFromIngest } from './aggregate';
+import { combosSeenCmd, filterUnseenCombos, filterUnseenSamples } from './comboIngest';
 import type { ItemClasses } from './items';
+import { mergeDue, queueSamples } from './pending';
 import type { RedisLike } from './redis';
-import {
-  filterUnseenGames, loadAggs, markGamesSeen, registerPatches, saveAggs, tryLock, unlock,
-} from './store';
+import { SEEN_GAME_KEY, filterUnseenGames, tryLock, unlock } from './store';
 import type { IngestGame, IngestResponse } from './types';
 
 export const MAX_GAMES = 20;
@@ -65,6 +63,7 @@ export async function ingestGames(
   latestPatch: string,
   games: unknown[],
   classes: ItemClasses,
+  now = Date.now(),
 ): Promise<IngestResponse | 'locked'> {
   const usable: IngestGame[] = [];
   let rejected = 0;
@@ -92,26 +91,18 @@ export async function ingestGames(
     if (fresh.length > 0) {
       // 전적 목록 표본(/api/aram/combo-ingest)으로 이미 빌드에 센 사람은 빼고 셈
       const cands = fresh.flatMap((g) => samplesFromIngest(g, classes).map((s) => ({ gameId: g.gameId, championId: s.championId, s })));
-      const samples = (await filterUnseenSamples(redis, cands)).map((x) => x.s);
-      const keys = [...new Set(samples.map((s) => aggKey(s.queue, s.patch, s.championId)))];
-      const aggs = await loadAggs(redis, keys);
-      applySamples(aggs, samples);
-      for (const agg of aggs.values()) pruneAgg(agg);
-      // 증강 조합 (아수라장, 패치별). 전적 목록(/api/aram/combo-ingest)으로 먼저 센 사람은 빼고 셈
-      const comboCands = fresh
-        .filter((g) => g.queueId === 2400)
-        .flatMap((g) => samplesFromIngest(g, classes).map((s) => ({ gameId: g.gameId, championId: s.championId, s })));
-      const comboFresh = await filterUnseenCombos(redis, comboCands);
-      const combos = await loadCombos(redis, [...new Set(comboFresh.map((x) => comboKey(2400, x.s.patch)))]);
-      applyComboSamples(combos, comboFresh.map((x) => x.s));
-      for (const c of combos.values()) pruneCombo(c);
-      // 패치 등록을 먼저 합니다 (실패해도 집계 전이라 다시 보내면 그대로 복구됨).
-      await registerPatches(redis, [...new Set(fresh.map((g) => patchOf(g.gameVersion)))]);
-      await saveAggs(redis, aggs);
-      await saveCombos(redis, combos);
-      // 누적값을 저장한 뒤에 기록합니다 (저장 전에 실패하면 앱이 다시 보낼 수 있도록).
-      await markGamesSeen(redis, fresh.map((g) => String(g.gameId)));
-      await markCombosSeen(redis, comboFresh);
+      const builds = new Set((await filterUnseenSamples(redis, cands)).map((x) => x.s));
+      // 증강 조합 (아수라장). 전적 목록(/api/aram/combo-ingest)으로 먼저 센 사람은 빼고 셈
+      const comboFresh = await filterUnseenCombos(redis, cands.filter((x) => x.s.queue === 2400));
+      const combos = new Set(comboFresh.map((x) => x.s));
+      const items = cands
+        .map(({ s }) => ({ s, build: builds.has(s), combo: combos.has(s) }))
+        .filter((x) => x.build || x.combo);
+      const due = await queueSamples(redis, items, [
+        ['SADD', SEEN_GAME_KEY, ...fresh.map((g) => String(g.gameId))],
+        ...combosSeenCmd(comboFresh),
+      ], now);
+      await mergeDue(redis, due, now);
     }
     return { accepted: fresh.length, duplicates, rejected };
   } finally {

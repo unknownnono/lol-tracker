@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Sample } from '@/lib/aram/aggregate';
-import { applyComboSamples, comboKey, computeCombos, emptyCombo, getCombos, pruneCombo, saveCombos, type ComboAgg } from '@/lib/aram/combos';
+import { applyComboSamples, comboKey, computeCombos, emptyCombo, getCombos, pruneCombo, type ComboAgg } from '@/lib/aram/combos';
 import { registerPatches } from '@/lib/aram/store';
 import { FakeRedis } from '@/test/fakeRedis';
 
@@ -35,7 +35,7 @@ describe('증강 조합 집계', () => {
     const r = new FakeRedis();
     await registerPatches(r, ['16.20', '16.21']);
     const a: ComboAgg = { s: { 1: [10, 5], 2: [10, 5] }, p: { '1-2': [5, 4] } };
-    await saveCombos(r, new Map([[comboKey(2400, '16.21'), a], [comboKey(2400, '16.20'), a]]));
+    await r.cmd(['MSET', comboKey(2400, '16.21'), JSON.stringify(a), comboKey(2400, '16.20'), JSON.stringify(a)]);
     const res = await getCombos(2400, r);
     expect(res.patches).toEqual(['16.21', '16.20']);
     expect(res.combos).toEqual([{ a: 1, b: 2, games: 10, winRate: 0.8, lift: 0.3 }]);

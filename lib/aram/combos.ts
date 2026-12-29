@@ -91,13 +91,6 @@ export async function loadCombos(r: RedisLike, keys: string[]): Promise<Map<stri
   return out;
 }
 
-export async function saveCombos(r: RedisLike, aggs: Map<string, ComboAgg>): Promise<void> {
-  if (aggs.size === 0) return;
-  const args: string[] = [];
-  for (const [k, v] of aggs) args.push(k, JSON.stringify(v));
-  await r.cmd(['MSET', ...args]);
-}
-
 // 최신·직전 패치 합산
 export async function getCombos(queue: 2400, redis: RedisLike = upstash): Promise<ComboResponse> {
   const patches = await latestPatches(redis, 2);

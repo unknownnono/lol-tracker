@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { aggKey } from '@/lib/aram/aggregate';
 import { MAX_GAMES, ingestGames, isValidGame, parseIngestRequest } from '@/lib/aram/ingest';
+import { mergePending } from '@/lib/aram/pending';
 import { LOCK_KEY, loadAggs, latestPatches } from '@/lib/aram/store';
 import { FakeRedis } from '@/test/fakeRedis';
 import { CLASSES, makeIngestGame, makeIngestParticipant } from '@/test/fixtures/makeIngest';
@@ -36,12 +37,16 @@ describe('parseIngestRequest', () => {
   ])('%s → null', (_, body) => expect(parseIngestRequest(body)).toBeNull());
 });
 
+const agg1 = async (r: FakeRedis) => {
+  await mergePending(r, '16.21', Date.now());
+  return (await loadAggs(r, [aggKey(2400, '16.21', 1)])).get(aggKey(2400, '16.21', 1))!;
+};
+
 describe('ingestGames', () => {
   it('새 경기를 집계하고 패치·처리 기록을 남긴다', async () => {
     const r = new FakeRedis();
     expect(await ingestGames(r, '16.21', [makeIngestGame()], CLASSES)).toEqual({ accepted: 1, duplicates: 0, rejected: 0 });
-    const aggs = await loadAggs(r, [aggKey(2400, '16.21', 1)]);
-    expect(aggs.get(aggKey(2400, '16.21', 1))!.g).toBe(1);
+    expect((await agg1(r)).g).toBe(1);
     expect(await latestPatches(r, 1)).toEqual(['16.21']);
     expect(r.sets.get('aram:seen:game')).toEqual(new Set(['1000000001']));
     expect(r.strings.has(LOCK_KEY)).toBe(false);
@@ -51,13 +56,13 @@ describe('ingestGames', () => {
     const r = new FakeRedis();
     await ingestGames(r, '16.21', [makeIngestGame()], CLASSES);
     expect(await ingestGames(r, '16.21', [makeIngestGame()], CLASSES)).toEqual({ accepted: 0, duplicates: 1, rejected: 0 });
-    expect((await loadAggs(r, [aggKey(2400, '16.21', 1)])).get(aggKey(2400, '16.21', 1))!.g).toBe(1);
+    expect((await agg1(r)).g).toBe(1);
   });
 
   it('같은 묶음 안 중복도 한 번만', async () => {
     const r = new FakeRedis();
     expect(await ingestGames(r, '16.21', [makeIngestGame(), makeIngestGame()], CLASSES)).toEqual({ accepted: 1, duplicates: 1, rejected: 0 });
-    expect((await loadAggs(r, [aggKey(2400, '16.21', 1)])).get(aggKey(2400, '16.21', 1))!.g).toBe(1);
+    expect((await agg1(r)).g).toBe(1);
   });
 
   it('일부만 틀린 묶음: 틀린 것과 제외 대상은 rejected, 나머지는 집계', async () => {
@@ -89,7 +94,7 @@ describe('ingestGames', () => {
   it('도중에 Redis가 실패해도 잠금을 풀고 예외를 던진다', async () => {
     class Broken extends FakeRedis {
       async cmd<T = unknown>(args: (string | number)[]): Promise<T> {
-        if (args[0] === 'MSET') throw new Error('Upstash 명령 실패 (500)');
+        if (args[0] === 'SADD') throw new Error('Upstash 명령 실패 (500)');
         return super.cmd<T>(args);
       }
     }
@@ -97,5 +102,6 @@ describe('ingestGames', () => {
     await expect(ingestGames(r, '16.21', [makeIngestGame()], CLASSES)).rejects.toThrow('Upstash');
     expect(r.strings.has(LOCK_KEY)).toBe(false);
     expect(r.sets.get('aram:seen:game')).toBeUndefined();
+    expect(r.lists.size).toBe(0); // 대기 목록에도 안 남음 (앱이 다시 보내도 두 번 세지 않게)
   });
 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { kvCommand, kvPipeline } from '@/lib/kv';
+import { kvCommand, kvPipeline, kvTransaction } from '@/lib/kv';
 
 describe('kv', () => {
   const fetchMock = vi.fn();
@@ -28,6 +28,14 @@ describe('kv', () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify([{ result: 1 }, { result: null }])));
     await expect(kvPipeline([['INCRBY', 'x', 1], ['GET', 'y']])).resolves.toEqual([1, null]);
     expect(fetchMock.mock.calls[0][0]).toBe('https://kv.example/pipeline');
+  });
+
+  it('kvTransaction은 /multi-exec으로 보내고, 통째로 취소되면 예외', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify([{ result: 2 }])));
+    await expect(kvTransaction([['INCR', 'x']])).resolves.toEqual([2]);
+    expect(fetchMock.mock.calls[0][0]).toBe('https://kv.example/multi-exec');
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ error: 'ERR discarded' })));
+    await expect(kvTransaction([['INCR', 'x']])).rejects.toThrow('discarded');
   });
 
   it('파이프라인 항목에 error가 있으면 예외', async () => {

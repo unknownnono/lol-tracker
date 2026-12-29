@@ -51,16 +51,21 @@ export async function kvCommand<T = unknown>(args: (string | number)[]): Promise
 }
 
 // 여러 명령을 HTTP 요청 한 번으로 실행합니다. (Upstash 요금은 명령마다 따로 계산됩니다)
-export async function kvPipeline(cmds: (string | number)[][]): Promise<unknown[]> {
+export const kvPipeline = (cmds: (string | number)[][]) => kvBatch('pipeline', cmds);
+// 여러 명령을 한 트랜잭션(MULTI/EXEC)으로 실행합니다. 중간에 다른 명령이 끼거나 일부만 실행되지 않습니다.
+export const kvTransaction = (cmds: (string | number)[][]) => kvBatch('multi-exec', cmds);
+
+async function kvBatch(path: 'pipeline' | 'multi-exec', cmds: (string | number)[][]): Promise<unknown[]> {
   const { url, token } = config();
-  const res = await fetch(`${url}/pipeline`, {
+  const res = await fetch(`${url}/${path}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify(cmds),
     cache: 'no-store',
   });
   if (!res.ok) throw new Error(`Upstash 파이프라인 실패 (${res.status})`);
-  const items = (await res.json()) as { result?: unknown; error?: string }[];
+  const items = (await res.json()) as { result?: unknown; error?: string }[] | { error?: string };
+  if (!Array.isArray(items)) throw new Error(`Upstash 오류: ${items.error ?? '알 수 없는 응답'}`);
   const failed = items.find((item) => item.error);
   if (failed) throw new Error(`Upstash 오류: ${failed.error}`);
   return items.map((item) => item.result ?? null);

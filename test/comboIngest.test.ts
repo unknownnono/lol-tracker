@@ -4,6 +4,7 @@ import { comboKey, loadCombos } from '@/lib/aram/combos';
 import { ingestGames } from '@/lib/aram/ingest';
 import { FakeRedis } from '@/test/fakeRedis';
 import { CLASSES, RABADON, SORC_SHOES, makeIngestGame, makeIngestParticipant } from '@/test/fixtures/makeIngest';
+import { mergePending } from '@/lib/aram/pending';
 import { aggKey } from '@/lib/aram/aggregate';
 import { loadAggs } from '@/lib/aram/store';
 
@@ -36,6 +37,7 @@ describe('ingestComboSamples', () => {
       sample({ gameId: 4, gameVersion: '15.1.1' }),
     ], CLASSES);
     expect(res).toEqual({ accepted: 1, duplicates: 1, rejected: 3, builds: 0 });
+    await mergePending(r, '16.21', Date.now());
     const agg = (await loadCombos(r, [comboKey(2400, '16.21')])).get(comboKey(2400, '16.21'))!;
     expect(agg.p).toEqual({ '1-2': [1, 1], '1-3': [1, 1], '2-3': [1, 1] });
     expect(await ingestComboSamples(r, '16.21', [sample()], CLASSES)).toEqual({ accepted: 0, duplicates: 1, rejected: 0, builds: 0 });
@@ -56,7 +58,10 @@ describe('ingestComboSamples', () => {
 describe('전적 목록 표본으로 빌드 집계', () => {
   const withBuild = (over: Record<string, unknown> = {}) =>
     sample({ items: [RABADON, SORC_SHOES, 0, 0, 0, 0, 3340], spell1Id: 32, spell2Id: 4, ...over });
-  const champAgg = async (r: FakeRedis, championId: number) => (await loadAggs(r, [aggKey(2400, '16.21', championId)])).get(aggKey(2400, '16.21', championId));
+  const champAgg = async (r: FakeRedis, championId: number) => {
+    await mergePending(r, '16.21', Date.now());
+    return (await loadAggs(r, [aggKey(2400, '16.21', championId)])).get(aggKey(2400, '16.21', championId));
+  };
 
   it('아이템·스펠이 있으면 챔피언 누적값에도 더함 (없으면 조합만)', async () => {
     const r = new FakeRedis();

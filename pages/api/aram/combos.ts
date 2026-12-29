@@ -13,7 +13,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   try {
     const combos = await getCombos(2400);
-    res.setHeader('Cache-Control', 's-maxage=600, stale-while-revalidate=1200');
+    // 통계는 3시간마다 합쳐지므로(lib/aram/pending.ts) 그만큼 캐시. 한 번 계산할 때 통계를 통째로 읽어 전송량이 큼
+    res.setHeader('Cache-Control', 's-maxage=10800, stale-while-revalidate=86400');
     return res.status(200).json(combos);
   } catch (err) {
     console.error(err);
